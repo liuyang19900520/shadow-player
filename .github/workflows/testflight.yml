@@ -1,11 +1,12 @@
-# Archive, sign, and upload Kage Loop to TestFlight on every push to develop,
+# Archive, sign, and upload Kage Loop to TestFlight on every push to develop, release/**
+# or hotfix/** (Git Flow),
 # or by hand from the Actions tab. Uploading never submits for review; that
 # stays a manual step in App Store Connect.
 name: TestFlight
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, "release/**", "hotfix/**"]
     # Docs-only pushes don't change the app, so they shouldn't spend a build.
     paths-ignore:
       - "**.md"

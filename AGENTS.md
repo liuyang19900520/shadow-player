@@ -18,12 +18,13 @@ probably fails for packages that import Apple frameworks. Building and device te
 
 ## Rules
 - **GitHub is the single source of truth.** Work that isn't pushed doesn't exist. Push your branch before you stop.
-- **Branches:** `develop` is the default branch. Work on `feature/…`, `fix/…`, `docs/…`, `claude/…` or `codex/…`
-  and open a PR into `develop`. Never commit straight to `develop` or `master`.
+- **Branches (Git Flow):** `develop` is the default branch; `main` holds only released versions. Work on `feature/…` or `bugfix/…`
+  (agents may use `claude/…` / `codex/…`) branched from `develop`, and open a PR into `develop`. `release/X.Y.Z` and
+  `hotfix/X.Y.Z` are described under Release flow. Never commit straight to `develop` or `main`.
 - **Never merge a PR without Yang's explicit approval.** Don't delete branches, change secrets, or change the default branch.
-- **Every push to `develop` uploads a TestFlight build** (`.github/workflows/testflight.yml`; docs-only pushes are skipped).
+- **Every push to `develop`, `release/**` or `hotfix/**` uploads a TestFlight build** (`.github/workflows/testflight.yml`; docs-only pushes are skipped).
   Uploading never submits for review.
-- **`master` only holds versions already live on the App Store.**
+- **`main` only holds versions already live on the App Store**, each tagged `vX.Y.Z`.
 - **App Store review** goes through the `Submit for review` workflow (manual, `confirm=SUBMIT`). Only run it when
   Yang says so after testing the build in TestFlight.
 - Release notes for each version live in `submissions/<version>/` (see `submissions/README.md`).
@@ -38,12 +39,21 @@ probably fails for packages that import Apple frameworks. Building and device te
 - Device-only behaviour (speech recognition, background audio, Picture in Picture, rotation) is confirmed only by
   Yang's manual test.
 
-## Release flow (Yang's standard)
-- `develop` is where work is integrated and tested. `master` always equals the version live on the App Store.
-- Every change goes `feature/*` / `claude/*` / `codex/*` → PR into `develop`. Pushes to `develop` upload a TestFlight build.
-- Yang verifies the build in TestFlight, then says "推送 App Store". Only then submit for review.
-- After Apple approves and the app is live, merge `develop` into `master` and tag `vX.Y.Z`. No release branches.
-- Urgent fix for live users: `hotfix/*` from `master` → PR into `master`, tag, then merge back into `develop`.
+## Release flow (Git Flow)
+- `main` always equals the version live on the App Store; every commit on it is a release tagged `vX.Y.Z`.
+  `develop` is the default branch, where work is integrated.
+- Day-to-day: `feature/*` or `bugfix/*` (agents: `claude/*`, `codex/*`) from `develop` → PR into `develop`.
+  Pushes to `develop` upload a TestFlight build for internal testing.
+- Release: when Yang decides to ship, create `release/X.Y.Z` from `develop`, bump `MARKETING_VERSION` to X.Y.Z
+  (a version that is already live can't take new uploads) and add `submissions/X.Y.Z/`. Pushes to `release/**`
+  upload TestFlight builds. Only release fixes go on this branch.
+- Yang verifies the build in TestFlight, then says "推送 App Store". Only then run `Submit for review` from the release
+  branch (`confirm=SUBMIT`). The job uses the `app-store` environment, so GitHub asks Yang to approve the run.
+- After Apple approves and the app is live: PR `release/X.Y.Z` → `main`, tag `vX.Y.Z` on `main`, then PR `main` → `develop`
+  to bring the release changes back, and delete the release branch.
+- Urgent fix for live users: `hotfix/X.Y.Z` from `main` (bump the patch version) → TestFlight → submit for review →
+  PR into `main`, tag, then PR `main` → `develop`.
+- Never merge, tag, submit for review, delete branches, or change secrets/default branch without Yang's explicit approval.
 
 ## Grok bot: how to dispatch work
 
@@ -57,7 +67,7 @@ claude --remote "<task>"
 - **One task per session.** Split unrelated requests into separate sessions.
 - **Write the task so it stands alone.** Include: the goal, the files or screen involved, what "done" looks like,
   and this line: *"Follow AGENTS.md: work on a new branch, push it, open a PR into develop, don't merge."*
-- **Don't ask a session to** merge, tag, push to `develop`/`master`, run `Submit for review`, or touch secrets.
+- **Don't ask a session to** merge, tag, push to `develop`/`main`, run `Submit for review`, or touch secrets.
   These need Yang's explicit go-ahead, given by Yang directly, not relayed from another message.
 - **Report back to Yang** with the PR link, a one-line summary, and what needs a device test.
 - If a task needs a real iPhone (audio, speech recognition, PiP, rotation), tell Yang it must be checked on the Mac

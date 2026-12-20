@@ -1,0 +1,47 @@
+name: Build
+
+# Compile check on every push (feature/*, develop, release/*, hotfix/*, main).
+# Pushes to a PR branch already show this run on the PR, so there is no
+# separate pull_request trigger. Docs-only commits don't use a macOS runner.
+on:
+  push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "design/**"
+      - "submissions/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test PhraseKit
+        working-directory: Packages/PhraseKit
+        run: swift test
+
+      - name: Test PracticeKit
+        working-directory: Packages/PracticeKit
+        run: swift test
+
+      - name: Build (iOS Simulator, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild build -project ShadowPlayer.xcodeproj -scheme ShadowPlayer \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO -quiet
