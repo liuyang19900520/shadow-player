@@ -88,4 +88,4 @@ already submitted does nothing. **Finish release** also has a dry run.
 - `release/X.Y.Z`:准备发布时从 `develop` 拉出(版本号已是 X.Y.Z)。创建分支就会上传 TestFlight,上传成功后自动提交审核,审核通过自动上线;上线后自动合并到 `main`、打标签、合回 `develop`。
 - `main`:只放已经上线 App Store 的版本。审核通过上线后,把 release 分支合进 `main` 并打版本标签(如 `v1.4.0`),再把 `main` 合回 `develop`。
 - `hotfix/X.Y.Z`:线上紧急修复,从 `main` 拉出,发布后合进 `main` 和 `develop`。
-- 提交审核用 Submit for review 流程,对象是 TestFlight 里已验证的 build,运行前需要在 GitHub 的 `app-store` 环境里批准。
+- 提交审核由 release 分支自动完成(Submit for review 流程),已去掉 `app-store` 环境的人工批准;所以只有在你说“推送 App Store”时才创建 release 分支。
