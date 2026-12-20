@@ -40,12 +40,22 @@ final class PracticeLogStore: ObservableObject {
         summaries = PracticeRules.summaries(segments)
     }
 
-    func add(_ segment: PracticeSegment) {
-        segments.append(segment)
-        summaries = PracticeRules.summaries(segments)
-        if let data = try? JSONEncoder().encode(segments) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
+    /// Records a segment. The log is written to disk first and published only
+    /// once that worked, so the screen never shows credit that a relaunch would
+    /// lose. Returns false, and changes nothing, when the write fails.
+    @discardableResult
+    func add(_ segment: PracticeSegment) -> Bool {
+        let updated = segments + [segment]
+        guard let data = try? JSONEncoder().encode(updated),
+              (try? data.write(to: fileURL, options: .atomic)) != nil else { return false }
+        segments = updated
+        summaries = PracticeRules.summaries(updated)
+        return true
+    }
+
+    /// Seconds `segment` would add to its day and language right now.
+    func addedSeconds(of segment: PracticeSegment) -> Double {
+        PracticeRules.addedSeconds(of: segment, to: segments)
     }
 
     func summary(for day: DayKey) -> DaySummary {
