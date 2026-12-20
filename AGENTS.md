@@ -22,6 +22,7 @@ probably fails for packages that import Apple frameworks. Building and device te
   (agents may use `claude/…` / `codex/…`) branched from `develop`, and open a PR into `develop`. `release/X.Y.Z` and
   `hotfix/X.Y.Z` are described under Release flow. Never commit straight to `develop` or `main`.
 - **Never merge a PR without Yang's explicit approval.** Don't delete branches, change secrets, or change the default branch.
+- **Update the project table before you finish.** Local or cloud: if the session made a commit, PR, merge, release, verification result, or hit a blocker or needs Yang, update this project's row in `030-技能/项目总表.md` on the `main` branch of `liuyang19900520/robotlife` (commit straight to `main` there, no PR). Set 「最后更新」 to `YYYY-MM-DD HH:MM JST · 云端/本地 · <tool>`; the other rules are in that file. If you can't write to robotlife, paste the full replacement row in your final message.
 - **Every push to `develop`, `release/**` or `hotfix/**` uploads a TestFlight build** (`.github/workflows/testflight.yml`; docs-only pushes are skipped).
   Uploading never submits for review.
 - **`main` only holds versions already live on the App Store**, each tagged `vX.Y.Z`.
