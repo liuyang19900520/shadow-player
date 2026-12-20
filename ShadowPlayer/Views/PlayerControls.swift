@@ -31,37 +31,6 @@ func spanText(_ seconds: Double) -> String {
     return formatTime(seconds)
 }
 
-// MARK: - Segment track
-
-/// A thin bar showing where playback is inside the loop. Feedback only: it
-/// never takes a touch. With no loop it stays as an empty track so the layout
-/// doesn't move.
-struct SegmentTrack: View {
-    let a: Double?
-    let b: Double?
-    let currentTime: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(PlayerPalette.divider)
-                if let a, let b, b > a {
-                    // Outside the range there is no local progress to show.
-                    let progress = (currentTime - a) / (b - a)
-                    if (0...1).contains(progress) {
-                        Capsule()
-                            .fill(LinearGradient(colors: [PlayerPalette.a, PlayerPalette.b],
-                                                 startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(4, geo.size.width * progress))
-                    }
-                }
-            }
-        }
-        .frame(height: 4)
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Loop status
 
 /// One line under the word list: how the loop is going on the left, and on the
@@ -84,7 +53,7 @@ struct LoopStatusRow: View {
             trailing
         }
         .font(.subheadline.weight(.semibold))
-        .frame(minHeight: 46)
+        .frame(minHeight: 34)
     }
 
     // MARK: Left
@@ -120,6 +89,10 @@ struct LoopStatusRow: View {
                 .accessibilityHidden(true)
                 Text("\(done) of \(PracticeTracker.loopsRequired) loops")
                     .foregroundStyle(PlayerPalette.text)
+                if let a = pointA, let b = pointB, b > a {
+                    Text("· \(spanText(b - a))")
+                        .foregroundStyle(PlayerPalette.secondary)
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Completed \(done) of \(PracticeTracker.loopsRequired) loops")
@@ -293,80 +266,5 @@ struct CaptureBar: View {
             .frame(minHeight: 44)
             .background(PlayerPalette.action, in: Capsule())
         }
-    }
-}
-
-// MARK: - A / B / Clear
-
-struct LoopButtons: View {
-    let pointA: Double?
-    let pointB: Double?
-    let setA: () -> Void
-    let setB: () -> Void
-    let clear: () -> Void
-
-    var body: some View {
-        HStack(spacing: 9) {
-            pointButton(
-                letter: "A", color: PlayerPalette.a, time: pointA, other: pointB,
-                title: "Set A", isNextStep: pointA == nil, isEnabled: true, action: setA
-            )
-            .frame(maxWidth: .infinity)
-            .layoutPriority(1)
-
-            pointButton(
-                letter: "B", color: PlayerPalette.b, time: pointB, other: pointA,
-                title: "Set B", isNextStep: pointA != nil && pointB == nil,
-                isEnabled: pointA != nil, action: setB
-            )
-            .frame(maxWidth: .infinity)
-            .layoutPriority(1)
-
-            Button(action: clear) {
-                Label("Clear", systemImage: "xmark")
-                    .font(.headline)
-                    .foregroundStyle(PlayerPalette.text)
-                    .frame(maxWidth: .infinity, minHeight: 59)
-                    .background(PlayerPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .disabled(pointA == nil && pointB == nil)
-            .opacity(pointA == nil && pointB == nil ? 0.4 : 1)
-            .frame(maxWidth: .infinity)
-            .layoutPriority(0.75)
-        }
-    }
-
-    private func pointButton(
-        letter: String, color: Color, time: Double?, other: Double?, title: String,
-        isNextStep: Bool, isEnabled: Bool, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text(letter)
-                    .font(.system(size: 15, weight: .heavy, design: .rounded))
-                    .foregroundStyle(isNextStep ? color : Color.black.opacity(0.75))
-                    .frame(width: 26, height: 26)
-                    .background(isNextStep ? Color.black.opacity(0.75) : color, in: Circle())
-                Text(time.map { endpointText($0, near: other ?? -1) } ?? title)
-                    .font(.headline.monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            // The step to take next is a solid button with dark text; a point
-            // that is already set reads as a quieter tinted one.
-            .foregroundStyle(isNextStep ? Color.black.opacity(0.85) : color)
-            .frame(maxWidth: .infinity, minHeight: 59)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(isNextStep ? color : color.opacity(0.14))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(color.opacity(isNextStep ? 0 : 0.35), lineWidth: 1)
-            )
-        }
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.4)
-        .accessibilityLabel(time.map { "Reset \(letter), currently \(Int($0)) seconds" } ?? title)
     }
 }

@@ -13,6 +13,8 @@ struct ABScrubber: View {
     /// thumb is hidden mid-drag, so this is what gives the user a precise
     /// read-out of where they are about to land.
     var onScrubbing: ((Double?) -> Void)? = nil
+    /// Touch height; the track is centred in it.
+    var height: CGFloat = 44
 
     @State private var isDragging = false
     @State private var dragTime: Double = 0
@@ -124,7 +126,7 @@ struct ABScrubber: View {
                     }
             )
         }
-        .frame(height: 44) // a comfortable touch target, taller than the track
+        .frame(height: height) // a comfortable touch target, taller than the track
     }
 
     private func clampTime(_ time: Double) -> Double {

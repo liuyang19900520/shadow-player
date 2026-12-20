@@ -117,7 +117,7 @@ struct PlayerView: View {
                 VStack(spacing: 0) {
                     portraitNavBar
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 48)
+                        .frame(minHeight: 44)
 
                     PlayerLayerView(player: vm.player)
                         .frame(maxWidth: .infinity)
@@ -130,9 +130,9 @@ struct PlayerView: View {
                     // typing it folds away to leave the list room.
                     if !keyboardVisible {
                         transportBlock
-                            .padding(.horizontal, 19)
-                            .padding(.top, 6)
-                            .padding(.bottom, 8)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 2)
+                            .padding(.bottom, 4)
                             .transition(.opacity)
                     }
                 }
@@ -157,18 +157,11 @@ struct PlayerView: View {
                             onExplain: { infoMessage = $0 },
                             onResetLoop: { vm.cancelAB() }
                         )
-                        SegmentTrack(a: vm.pointA, b: vm.pointB, currentTime: vm.currentTime)
-                        LoopButtons(
-                            pointA: vm.pointA,
-                            pointB: vm.pointB,
-                            setA: { vm.setPointA() },
-                            setB: { vm.setPointB() },
-                            clear: { vm.cancelAB() }
-                        )
+                        abRow
                     }
                     .padding(.horizontal, 17)
-                    .padding(.top, 6)
-                    .padding(.bottom, 10)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                     .background(PlayerPalette.background)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -181,7 +174,7 @@ struct PlayerView: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
             }
             .accessibilityLabel("Back")
 
@@ -194,7 +187,7 @@ struct PlayerView: View {
             Button { toggleFullscreen() } label: {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
             }
             .accessibilityLabel("Full screen")
         }
@@ -203,7 +196,7 @@ struct PlayerView: View {
 
     /// Progress, then speed / back 3 / play / forward 3 / languages.
     private var transportBlock: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 0) {
             scrubberBar
 
             HStack(spacing: 0) {
@@ -242,30 +235,26 @@ struct PlayerView: View {
         }
     }
 
+    /// Times either side of the track, so progress costs one row, not two.
     private var scrubberBar: some View {
-        VStack(spacing: 0) {
+        HStack(spacing: 8) {
+            Text(formatTime(scrubTime ?? vm.currentTime))
+                .foregroundStyle(scrubTime == nil ? PlayerPalette.secondary : PlayerPalette.action)
+                .frame(minWidth: 40, alignment: .leading)
             ABScrubber(
                 currentTime: vm.currentTime,
                 duration: vm.duration,
                 pointA: vm.pointA,
                 pointB: vm.pointB,
                 onSeek: { vm.seek(to: $0) },
-                onScrubbing: { scrubTime = $0 }
+                onScrubbing: { scrubTime = $0 },
+                height: 36
             )
-            HStack {
-                Text(formatTime(scrubTime ?? vm.currentTime))
-                    .foregroundStyle(scrubTime == nil ? PlayerPalette.secondary : PlayerPalette.action)
-                Spacer()
-                if let a = vm.pointA, let b = vm.pointB, b > a {
-                    Label(spanText(b - a), systemImage: "repeat")
-                        .foregroundStyle(PlayerPalette.secondary)
-                }
-                Spacer()
-                Text(formatTime(vm.duration))
-                    .foregroundStyle(PlayerPalette.secondary)
-            }
-            .font(.caption.monospacedDigit())
+            Text(formatTime(vm.duration))
+                .foregroundStyle(PlayerPalette.secondary)
+                .frame(minWidth: 40, alignment: .trailing)
         }
+        .font(.caption.monospacedDigit())
     }
 
     // MARK: - Fullscreen (landscape): immersive video with overlaid controls
@@ -459,6 +448,11 @@ struct PlayerView: View {
                 .padding(.bottom, 12)
             }
         }
+    }
+
+    /// Portrait: three buttons in a row.
+    private var abRow: some View {
+        HStack(spacing: 10) { abButtons }
     }
 
     /// Landscape: three buttons in a column (right-side panel).
