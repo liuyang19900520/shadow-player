@@ -23,14 +23,18 @@ probably fails for packages that import Apple frameworks. Building and device te
   `hotfix/X.Y.Z` are described under Release flow. Never commit straight to `develop` or `main`.
 - **Merging (solo project):** once CI is green, merge your own PR yourself, without waiting (`gh pr merge --merge`):
   `feature/*` / `bugfix/*` / `claude/*` / `codex/*` → `develop`. Don't merge when CI fails or hasn't run, when the PR
-  has open questions for Yang, or when Yang asked to see it first. Still ask Yang first: starting a release, submitting
-  for App Store review, deleting unmerged branches, changing secrets or the default branch, force-pushing.
+  has open questions for Yang, or when Yang asked to see it first. Still ask Yang first: starting a release (creating a
+  `release/*` or `hotfix/*` branch also submits it for App Store review, see below), deleting unmerged branches,
+  changing secrets or the default branch, force-pushing.
 - **Update the project table before you finish.** Local or cloud: if the session made a commit, PR, merge, release, verification result, or hit a blocker or needs Yang, update this project's row in `030-技能/项目总表.md` on the `main` branch of `liuyang19900520/robotlife` (commit straight to `main` there, no PR). Set 「最后更新」 to `YYYY-MM-DD HH:MM JST · 云端/本地 · <tool>`; the other rules are in that file. If you can't write to robotlife, paste the full replacement row in your final message.
 - **Every push to `develop`, `release/**` or `hotfix/**` uploads a TestFlight build** (`.github/workflows/testflight.yml`; docs-only pushes are skipped).
-  Uploading never submits for review.
+  Creating a `release/**` or `hotfix/**` branch uploads one too. Uploads from `develop` never go to review.
 - **`main` only holds versions already live on the App Store**, each tagged `vX.Y.Z`.
-- **App Store review** goes through the `Submit for review` workflow (manual, `confirm=SUBMIT`). Only run it when
-  Yang says so after testing the build in TestFlight.
+- **App Store review is automatic from a release branch.** When the TestFlight upload from a `release/**` or `hotfix/**`
+  branch succeeds, `Submit for review` (`.github/workflows/submit-review.yml`) waits for the build to finish processing,
+  submits it, and it goes live by itself after Apple approves (no approval click). Because of that, only create a release
+  branch when Yang says "推送 App Store". `Finish release` (`.github/workflows/finish-release.yml`) then merges, tags and
+  cleans up once the version is live.
 - Release notes for each version live in `submissions/<version>/` (see `submissions/README.md`).
 - Secrets live only in GitHub Secrets. Never commit keys, certificates, or personal data.
 
@@ -48,17 +52,19 @@ probably fails for packages that import Apple frameworks. Building and device te
   `develop` is the default branch, where work is integrated.
 - Day-to-day: `feature/*` or `bugfix/*` (agents: `claude/*`, `codex/*`) from `develop` → PR into `develop`.
   Pushes to `develop` upload a TestFlight build for internal testing.
-- Release: when Yang decides to ship, create `release/X.Y.Z` from `develop`, bump `MARKETING_VERSION` to X.Y.Z
-  (a version that is already live can't take new uploads) and add `submissions/X.Y.Z/`. Pushes to `release/**`
-  upload TestFlight builds. Only release fixes go on this branch.
-- Yang verifies the build in TestFlight, then says "推送 App Store". Only then run `Submit for review` from the release
-  branch (`confirm=SUBMIT`). The job uses the `app-store` environment, so GitHub asks Yang to approve the run.
-- After Apple approves and the app is live: PR `release/X.Y.Z` → `main`, tag `vX.Y.Z` on `main`, then PR `main` → `develop`
-  to bring the release changes back, and delete the release branch.
+- Yang verifies the build from `develop` in TestFlight, then says "推送 App Store".
+- Release: create `release/X.Y.Z` from `develop` with `MARKETING_VERSION` already X.Y.Z (a version that is already live
+  can't take new uploads; bump it on `develop` first if needed) and `submissions/X.Y.Z/` present. Creating the branch
+  uploads a TestFlight build, and when that succeeds the build is submitted for review automatically and released
+  automatically after approval. Only release fixes go on this branch (each push uploads a new build; a version already
+  waiting for review is left alone).
+- After Apple approves and the app is live, `Finish release` (checks every 30 minutes) opens and merges the PRs
+  `release/X.Y.Z` → `main` and `main` → `develop`, tags `vX.Y.Z` on `main`, and deletes the release branch. It needs the
+  repository setting "Allow GitHub Actions to create and approve pull requests".
 - Urgent fix for live users: `hotfix/X.Y.Z` from `main` (bump the patch version) → TestFlight → submit for review →
   PR into `main`, tag, then PR `main` → `develop`.
-- Merges and tags in this flow are done by the agent once CI is green (see Rules). Only these wait for Yang: deciding to
-  release, "推送 App Store" (submit for review, plus the `app-store` approval), and confirming the version is live.
+- Merges into `develop` are done by the agent once CI is green (see Rules). The only thing that waits for Yang is deciding
+  to release ("推送 App Store"). The `app-store` approval gate has been removed on Yang's instruction.
 
 ## Grok bot: how to dispatch work
 
@@ -72,7 +78,8 @@ claude --remote "<task>"
 - **One task per session.** Split unrelated requests into separate sessions.
 - **Write the task so it stands alone.** Include: the goal, the files or screen involved, what "done" looks like,
   and this line: *"Follow AGENTS.md: work on a new branch, push it, open a PR into develop, merge it when CI is green."*
-- **Don't ask a session to** push straight to `develop`/`main`, run `Submit for review`, or touch secrets.
+- **Don't ask a session to** push straight to `develop`/`main`, create a `release/*` or `hotfix/*` branch (that submits to
+  App Store review), or touch secrets.
   These need Yang's explicit go-ahead, given by Yang directly, not relayed from another message.
 - **Report back to Yang** with the PR link, a one-line summary, and what needs a device test.
 - If a task needs a real iPhone (audio, speech recognition, PiP, rotation), tell Yang it must be checked on the Mac

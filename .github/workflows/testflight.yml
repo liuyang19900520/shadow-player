@@ -1,7 +1,7 @@
 # Archive, sign, and upload Kage Loop to TestFlight on every push to develop, release/**
 # or hotfix/** (Git Flow),
-# or by hand from the Actions tab. Uploading never submits for review; that
-# stays a manual step in App Store Connect.
+# or by hand from the Actions tab. Uploading itself never submits for review; on a
+# release/** or hotfix/** branch, the Submit for review workflow follows it.
 name: TestFlight
 
 on:
@@ -16,6 +16,9 @@ on:
       - "AGENTS.md"
       - "PLAN.md"
       - "CLAUDE.md"
+  # A release branch cut from develop has no new commits, so a push alone would
+  # not upload a build. Creating the branch is what starts the release.
+  create:
   workflow_dispatch:
     inputs:
       allow_auto_signing:
@@ -33,6 +36,12 @@ concurrency:
 
 jobs:
   upload:
+    # `create` also fires for tags and feature branches; only release and
+    # hotfix branches should upload.
+    if: >-
+      github.event_name != 'create' ||
+      (github.ref_type == 'branch' &&
+       (startsWith(github.ref_name, 'release/') || startsWith(github.ref_name, 'hotfix/')))
     runs-on: macos-26
     timeout-minutes: 45
     steps:
