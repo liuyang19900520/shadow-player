@@ -29,6 +29,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
+                // Carrying on is what most visits are for, so it comes first.
+                continueSection
+
                 Section {
                     NavigationLink {
                         CheckInCalendarView(log: practice)
@@ -40,7 +43,6 @@ struct HomeView: View {
                 if recent.items.isEmpty && playlists.playlists.isEmpty {
                     emptyState
                 } else {
-                    continueSection
                     recentSection
                     playlistsSection
                 }

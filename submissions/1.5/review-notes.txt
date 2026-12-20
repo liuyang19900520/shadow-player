@@ -1,0 +1,21 @@
+Kage Loop plays videos from the user's own photo library. No account or login is required.
+
+To test the core features:
+1. Launch the app, tap "+" at the top right, choose "Add Videos", allow photo library access, and choose any video in which someone speaks. Choose "New Playlist" in the same menu if you want to group videos.
+2. In the player, tap "Set A", let it play a few seconds, then tap "Set B". The section repeats. The play controls and a status line stay below the video.
+3. In the word list, turn on "Meanings", tap "+", type a word and tap Done. A meaning appears beneath it.
+
+Adding a looped line (since 1.3):
+4. Tap the sliders button next to the play controls ("Languages") and choose the language spoken in the video (for example English).
+5. Let the A-B section repeat three times. A bar appears above the loop controls: "Shake to add". Shake the device or tap "Add", and the line is added to the word list.
+
+Daily check-in (since 1.4):
+6. Add the video to a playlist and set that playlist's audio language to English or Japanese. A loop that plays three times between 5:00 and 23:00 counts toward the day's 5-minute goal. The status line under the word list shows the loops, and says so when a loop cannot count. Tap the "Today" card on the home screen to see the calendar.
+
+The line capture uses Apple's on-device speech recognition (SpeechAnalyzer and SpeechTranscriber, iOS 26). Only the looped section is processed, entirely on the device. The app makes no network requests of its own and sends nothing anywhere. The first use of a language may download Apple's speech model through the system, and iOS may ask for speech recognition permission. On devices below iOS 26 or without the on-device speech model, the bar never appears and everything else works as before.
+
+Word meanings use Apple's on-device Translation framework (iOS 18 and later). The check-in is stored only on the device.
+
+The photo library permission is used only to read videos the user selects. The app never adds to, modifies, or deletes anything in the library.
+
+Note: the review device needs at least one video with speech in its photo library.

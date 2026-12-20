@@ -7,6 +7,11 @@ import UIKit
 struct WordListEditor: View {
     @ObservedObject var store: WordListStore
     private let scope: TranslationScope
+    /// The player's slimmer style: the Meanings switch and the add button sit in
+    /// the Words header, and Languages lives with the player's controls.
+    private let compact: Bool
+    /// Rows just added by capturing a looped line: marked, and scrolled to.
+    private let highlighted: [UUID]
 
     @AppStorage(TranslationDefaults.enabledKey) private var showMeanings = false
     @AppStorage private var sourceRaw: String
@@ -33,9 +38,11 @@ struct WordListEditor: View {
         }
     }
 
-    init(store: WordListStore, scope: TranslationScope) {
+    init(store: WordListStore, scope: TranslationScope, compact: Bool = false, highlighted: [UUID] = []) {
         self.store = store
         self.scope = scope
+        self.compact = compact
+        self.highlighted = highlighted
         _sourceRaw = AppStorage(wrappedValue: TranslationDefaults.unsetSource, scope.sourceKey)
         _target = AppStorage(wrappedValue: .chinese, scope.targetKey)
     }
@@ -43,7 +50,7 @@ struct WordListEditor: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                if isTranslationAvailable {
+                if isTranslationAvailable && !compact {
                     Section {
                         translationControls
                     }
@@ -55,9 +62,15 @@ struct WordListEditor: View {
                     }
                     .onDelete { store.remove(atOffsets: $0) }
 
-                    addWordRow
+                    if compact {
+                        Color.clear.frame(height: 1)
+                            .listRowBackground(Color.clear)
+                            .id(bottomAnchor)
+                    } else {
+                        addWordRow
+                    }
                 } header: {
-                    wordsHeader
+                    if compact { compactHeader(proxy) } else { wordsHeader }
                 }
             }
             .listStyle(.insetGrouped)
@@ -90,6 +103,13 @@ struct WordListEditor: View {
             .onChange(of: focused) { field in
                 if let field { lastEditedID = field.entryID }
             }
+            // A captured line lands at the end of the list; show it.
+            .onChange(of: highlighted) { ids in
+                guard let id = ids.first, focused == nil else { return }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
+            }
         }
     }
 
@@ -106,6 +126,39 @@ struct WordListEditor: View {
                 ProgressView().controlSize(.mini)
             }
         }
+    }
+
+    private func compactHeader(_ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 10) {
+            Text("Words")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.primary)
+            Text("\(store.entries.filter { !$0.trimmedText.isEmpty }.count)")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+            if job != nil {
+                ProgressView().controlSize(.mini)
+            }
+            Spacer()
+            if isTranslationAvailable {
+                Toggle("Meanings", isOn: $showMeanings)
+                    .font(.subheadline)
+                    .fixedSize()
+            }
+            Button {
+                let id = store.addEmpty()
+                lastEditedID = id
+                focused = .word(id)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .disabled(hasBlankRow)
+            .accessibilityLabel("Add word")
+        }
+        .textCase(nil)
+        .padding(.vertical, -4)
     }
 
     /// Settings-style rows rather than a compact header control: a full-width
@@ -143,9 +196,17 @@ struct WordListEditor: View {
                 onReturn: { finishEditing(proxy) }
             ), axis: .vertical)
                 .font(.body)
+                .foregroundStyle(highlighted.contains(entry.wrappedValue.id)
+                                 ? Color(red: 0.42, green: 0.88, blue: 0.76) : Color.primary)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .focused($focused, equals: .word(entry.wrappedValue.id))
+
+            if highlighted.contains(entry.wrappedValue.id) {
+                Label("Added", systemImage: "checkmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color(red: 0.42, green: 0.88, blue: 0.76))
+            }
 
             if showMeanings && isTranslationAvailable {
                 // The placeholder names the language the meaning will be in.

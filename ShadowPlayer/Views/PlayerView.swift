@@ -20,8 +20,9 @@ struct PlayerView: View {
     /// Where the scrubber is being dragged to, or nil when it isn't. The thumb
     /// is hidden mid-drag, so this drives the time read-out instead.
     @State private var scrubTime: Double?
-    @State private var videoControlsVisible = true
-    @State private var hideControlsTask: Task<Void, Never>?
+    /// Explains why something isn't counted; shown as an alert.
+    @State private var infoMessage: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     init(video: PickedVideo, onStart: @escaping () -> Void = {}) {
         self.video = video
@@ -49,12 +50,10 @@ struct PlayerView: View {
         .onAppear {
             vm.load(video: video)
             onStart()
-            scheduleHideControls()
         }
         .onDisappear {
             vm.cleanup()
             capture.stop()
-            hideControlsTask?.cancel()
             Orientation.set(.portrait) // restore portrait when leaving the player
         }
         // Only used to hide the A-B row while typing; the list handles the
@@ -82,149 +81,190 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: DispatchQueue.main)) { _ in
             capture.languageMayHaveChanged()
+            practice.refresh()
+        }
+        // The counting hours and a playlist change can pass while the app is away.
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { practice.refresh() }
+        }
+        .alert("Check-in", isPresented: Binding(
+            get: { infoMessage != nil },
+            set: { if !$0 { infoMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(infoMessage ?? "")
         }
         .sheet(isPresented: $showCaptureLanguages) {
             TranslationSettingsView(scope: TranslationScope.forVideo(video.id))
         }
     }
 
-    // MARK: - Portrait: stacked (menu / video+scrubber / word list / transport / A-B)
+    // MARK: - Portrait: nav / video / transport / words / capture + status / A-B
 
     private var portraitLayout: some View {
         // The word list is the root view, so it alone absorbs the keyboard: its
         // content shrinks from the bottom while the header pinned above it — the
         // menu bar and the video — stays exactly where it is. Nesting the video
         // in a VStack instead lets an ancestor's keyboard avoidance shift it.
-        WordListEditor(store: words, scope: TranslationScope.forVideo(video.id))
+        WordListEditor(
+            store: words,
+            scope: TranslationScope.forVideo(video.id),
+            compact: true,
+            highlighted: capture.justAdded
+        )
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    topMenuBar
+                    portraitNavBar
                         .padding(.horizontal, 14)
-                        .padding(.top, 6)
-                        .padding(.bottom, 8)
+                        .frame(minHeight: 48)
 
-                    videoWithControls
+                    PlayerLayerView(player: vm.player)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: UIScreen.main.bounds.width * 9.0 / 16.0) // fixed 16:9 — never resizes with the keyboard
+                        .background(Color.black)
+                        .clipped()
+
+                    // The transport stays under the picture the whole time, so
+                    // pausing is one tap and no subtitle is ever covered. While
+                    // typing it folds away to leave the list room.
+                    if !keyboardVisible {
+                        transportBlock
+                            .padding(.horizontal, 19)
+                            .padding(.top, 6)
+                            .padding(.bottom, 8)
+                            .transition(.opacity)
+                    }
                 }
-                .background(Color.black)
+                .background(PlayerPalette.background)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // A-B stays at the bottom; hidden while typing to free up room.
+                // The loop controls stay at the bottom, where they have always
+                // been; hidden while typing to free up room.
                 if !keyboardVisible {
-                    abRow
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Color.black)
-                        // The offer floats just above the A-B row, over the
-                        // list, so the list doesn't jump when it comes and goes.
-                        .overlay(alignment: .top) {
-                            captureBanner
-                                .padding(.horizontal, 16)
-                                .alignmentGuide(.top) { $0[.bottom] + 8 }
-                        }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    VStack(spacing: 8) {
+                        CaptureBar(
+                            pending: capture.pending,
+                            prompt: capture.prompt,
+                            onAdd: { capture.capture(into: words) },
+                            onChooseLanguage: { showCaptureLanguages = true }
+                        )
+                        LoopStatusRow(
+                            pointA: vm.pointA,
+                            pointB: vm.pointB,
+                            practice: practice,
+                            onChooseLanguage: { showCaptureLanguages = true },
+                            onExplain: { infoMessage = $0 },
+                            onResetLoop: { vm.cancelAB() }
+                        )
+                        SegmentTrack(a: vm.pointA, b: vm.pointB, currentTime: vm.currentTime)
+                        LoopButtons(
+                            pointA: vm.pointA,
+                            pointB: vm.pointB,
+                            setA: { vm.setPointA() },
+                            setB: { vm.setPointB() },
+                            clear: { vm.cancelAB() }
+                        )
+                    }
+                    .padding(.horizontal, 17)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .background(PlayerPalette.background)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .background(Color.black.ignoresSafeArea())
+            .background(PlayerPalette.background.ignoresSafeArea())
     }
 
-    /// Video (16:9) with centered transport + bottom scrubber overlaid. Both
-    /// auto-hide after 5s and reappear when the video is tapped.
-    private var videoWithControls: some View {
-        ZStack {
-            PlayerLayerView(player: vm.player)
+    private var portraitNavBar: some View {
+        HStack(spacing: 8) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Back")
 
-            // Tap anywhere on the video to toggle the overlaid controls.
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { toggleVideoControls() }
+            Text(VideoTitleStore.shared.displayName(for: video.id) ?? "Video")
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity)
 
-            if videoControlsVisible {
-                // Transport, centered over the video.
-                transportRow
-                    .transition(.opacity)
+            Button { toggleFullscreen() } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Full screen")
+        }
+        .foregroundStyle(PlayerPalette.text)
+    }
 
-                // Scrubber pinned to the video's bottom edge.
-                VStack {
-                    Spacer()
-                    scrubberBar
-                        .padding(.horizontal, 12)
-                        .padding(.top, 16)
-                        .padding(.bottom, 6)
-                        .background(
-                            LinearGradient(colors: [.clear, .black.opacity(0.55)],
-                                           startPoint: .top, endPoint: .bottom)
-                        )
+    /// Progress, then speed / back 3 / play / forward 3 / languages.
+    private var transportBlock: some View {
+        VStack(spacing: 4) {
+            scrubberBar
+
+            HStack(spacing: 0) {
+                speedMenu(portrait: true)
+                Spacer(minLength: 4)
+                SeekButton(
+                    systemImage: "gobackward", badge: "3", label: "Back 3 seconds",
+                    onTap: { vm.seekBy(-vm.seekStep) },
+                    onHold: { holding in holding ? vm.startScan(forward: false) : vm.stopScan() }
+                )
+                Button {
+                    vm.playPause()
+                } label: {
+                    Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.black)
+                        .frame(width: 48, height: 48)
+                        .background(Color.white, in: Circle())
                 }
-                .transition(.opacity)
+                .padding(.horizontal, 6)
+                .accessibilityLabel(vm.isPlaying ? "Pause" : "Play")
+                SeekButton(
+                    systemImage: "goforward", badge: "3", label: "Forward 3 seconds",
+                    onTap: { vm.seekBy(vm.seekStep) },
+                    onHold: { holding in holding ? vm.startScan(forward: true) : vm.stopScan() }
+                )
+                Spacer(minLength: 4)
+                Button { showCaptureLanguages = true } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 20))
+                        .foregroundStyle(PlayerPalette.text)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Languages")
             }
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: UIScreen.main.bounds.width * 9.0 / 16.0) // fixed 16:9 — never resizes with the keyboard
-        .background(Color.black)
-        .clipped()
     }
 
     private var scrubberBar: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 0) {
             ABScrubber(
                 currentTime: vm.currentTime,
                 duration: vm.duration,
                 pointA: vm.pointA,
                 pointB: vm.pointB,
-                onSeek: { vm.seek(to: $0); showVideoControls() },
-                onScrubbing: { time in
-                    // Keep the controls up as the drag begins; the hide task
-                    // then defers itself for as long as scrubbing continues.
-                    if scrubTime == nil, time != nil { showVideoControls() }
-                    scrubTime = time
-                }
+                onSeek: { vm.seek(to: $0) },
+                onScrubbing: { scrubTime = $0 }
             )
             HStack {
                 Text(formatTime(scrubTime ?? vm.currentTime))
-                    .foregroundStyle(scrubTime == nil ? .white : Color.accentColor)
+                    .foregroundStyle(scrubTime == nil ? PlayerPalette.secondary : PlayerPalette.action)
                 Spacer()
-                if vm.isLooping {
-                    Label("A-B Loop", systemImage: "repeat").foregroundStyle(.tint)
+                if let a = vm.pointA, let b = vm.pointB, b > a {
+                    Label(spanText(b - a), systemImage: "repeat")
+                        .foregroundStyle(PlayerPalette.secondary)
                 }
                 Spacer()
                 Text(formatTime(vm.duration))
+                    .foregroundStyle(PlayerPalette.secondary)
             }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.9))
-        }
-    }
-
-    // MARK: - Auto-hiding video controls
-
-    private func toggleVideoControls() {
-        if videoControlsVisible {
-            hideControlsTask?.cancel()
-            withAnimation(.easeInOut(duration: 0.25)) { videoControlsVisible = false }
-        } else {
-            showVideoControls()
-        }
-    }
-
-    /// Show the controls and (re)start the 5-second auto-hide timer.
-    private func showVideoControls() {
-        withAnimation(.easeInOut(duration: 0.25)) { videoControlsVisible = true }
-        scheduleHideControls()
-    }
-
-    private func scheduleHideControls() {
-        hideControlsTask?.cancel()
-        hideControlsTask = Task {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                // Never hide the controls out from under a finger that is
-                // still dragging the scrubber — wait and check again.
-                guard scrubTime == nil else {
-                    scheduleHideControls()
-                    return
-                }
-                withAnimation(.easeInOut(duration: 0.4)) { videoControlsVisible = false }
-            }
+            .font(.caption.monospacedDigit())
         }
     }
 
@@ -294,18 +334,25 @@ struct PlayerView: View {
     /// five times a second to move the scrubber, which keeps re-anchoring a
     /// Menu's pop-up and makes its items nearly impossible to hit. A dialog is
     /// driven by state, so it stays put while the body underneath churns.
-    private var speedMenu: some View {
+    private var speedMenu: some View { speedMenu(portrait: false) }
+
+    private func speedMenu(portrait: Bool) -> some View {
         Button {
             showSpeedOptions = true
         } label: {
             Text(rateText(vm.playbackRate))
                 .font(.system(size: 14, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(vm.playbackRate == 1.0 ? .white : Color.accentColor)
+                .foregroundStyle(portrait
+                                 ? PlayerPalette.action
+                                 : (vm.playbackRate == 1.0 ? Color.white : Color.accentColor))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Color.black.opacity(0.45), in: Capsule())
+                .frame(minHeight: portrait ? 44 : 0)
+                .padding(.vertical, portrait ? 0 : 9)
+                .background(portrait ? PlayerPalette.action.opacity(0.14) : Color.black.opacity(0.45),
+                            in: Capsule())
         }
+        .accessibilityLabel("Playback speed \(rateText(vm.playbackRate))")
         .confirmationDialog(
             "Playback speed",
             isPresented: $showSpeedOptions,
@@ -414,57 +461,6 @@ struct PlayerView: View {
         }
     }
 
-    private var transportRow: some View {
-        HStack(spacing: 22) {
-            circleBackground {
-                SeekButton(
-                    systemImage: "backward.fill",
-                    compact: true,
-                    onTap: { vm.seekBy(-vm.seekStep); showVideoControls() },
-                    onHold: { holding in
-                        if holding { vm.startScan(forward: false) }
-                        else { vm.stopScan(); showVideoControls() }
-                    }
-                )
-            }
-
-            circleBackground {
-                Button {
-                    vm.playPause()
-                    showVideoControls()
-                } label: {
-                    Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 24, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                }
-            }
-
-            circleBackground {
-                SeekButton(
-                    systemImage: "forward.fill",
-                    compact: true,
-                    onTap: { vm.seekBy(vm.seekStep); showVideoControls() },
-                    onHold: { holding in
-                        if holding { vm.startScan(forward: true) }
-                        else { vm.stopScan(); showVideoControls() }
-                    }
-                )
-            }
-        }
-        .foregroundStyle(.white)
-    }
-
-    /// Each transport button gets its own translucent circular backdrop.
-    private func circleBackground<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .background(Color.black.opacity(0.4), in: Circle())
-    }
-
-    /// Portrait: three buttons in a row.
-    private var abRow: some View {
-        HStack(spacing: 10) { abButtons }
-    }
-
     /// Landscape: three buttons in a column (right-side panel).
     private var abColumn: some View {
         VStack(spacing: 10) { abButtons }
@@ -507,6 +503,9 @@ struct PlayerView: View {
 private struct SeekButton: View {
     let systemImage: String
     var compact: Bool = false
+    /// A small number drawn inside the icon, such as the 3 of "back 3 seconds".
+    var badge: String? = nil
+    var label: String = ""
     let onTap: () -> Void
     /// Hold state change: true = start scanning, false = stop.
     let onHold: (Bool) -> Void
@@ -518,20 +517,35 @@ private struct SeekButton: View {
     private let holdDelay = 0.35
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: systemImage)
-                .font(.system(size: compact ? 22 : 28))
-            if !compact {
-                Text("3s")
-                    .font(.system(size: 10, weight: .semibold))
-                    .opacity(0.7)
+        Group {
+            if let badge {
+                ZStack {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 30))
+                    Text(badge)
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .offset(y: 1)
+                }
+            } else {
+                VStack(spacing: 3) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: compact ? 22 : 28))
+                    if !compact {
+                        Text("3s")
+                            .font(.system(size: 10, weight: .semibold))
+                            .opacity(0.7)
+                    }
+                }
             }
         }
         .foregroundStyle(.white)
         .scaleEffect(isPressing ? 1.15 : 1)
         .animation(.easeOut(duration: 0.12), value: isPressing)
         .contentShape(Rectangle())
-        .frame(width: compact ? 44 : 60, height: compact ? 44 : 56)
+        .frame(width: compact || badge != nil ? 44 : 60, height: compact || badge != nil ? 44 : 56)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap() }
         .gesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in

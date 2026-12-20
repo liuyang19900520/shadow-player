@@ -125,3 +125,72 @@ final class PracticeRulesTests: XCTestCase {
         XCTAssertNil(PracticeRules.summaries([segment(0, 10)])[today.adding(days: 1)])
     }
 }
+
+// MARK: - Eligibility and net gain
+
+final class EligibilityTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        return c
+    }()
+
+    private func date(hour: Int, minute: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 10, day: 19, hour: hour, minute: minute))!
+    }
+
+    private func eligibility(inPlaylist: Bool = true, tag: String? = "ja", hour: Int = 12, minute: Int = 0) -> PracticeEligibility {
+        PracticeRules.eligibility(inPlaylist: inPlaylist, audioLanguageTag: tag,
+                                  now: date(hour: hour, minute: minute), calendar: calendar)
+    }
+
+    func testEligibleWhenEverythingIsInPlace() {
+        XCTAssertEqual(eligibility(), .eligible(.japanese))
+        XCTAssertEqual(eligibility(tag: "en"), .eligible(.english))
+    }
+
+    func testFirstProblemIsReportedInOrder() {
+        // Everything wrong at once: playlist first, then language, then hours.
+        XCTAssertEqual(eligibility(inPlaylist: false, tag: nil, hour: 3), .notInPlaylist)
+        XCTAssertEqual(eligibility(tag: nil, hour: 3), .languageUnset)
+        XCTAssertEqual(eligibility(tag: "ko", hour: 3), .languageNotTracked)
+        XCTAssertEqual(eligibility(hour: 3), .outsideHours)
+    }
+
+    func testEmptyTagCountsAsUnset() {
+        XCTAssertEqual(eligibility(tag: ""), .languageUnset)
+    }
+
+    func testCountingHourBoundaries() {
+        XCTAssertEqual(eligibility(hour: 4, minute: 59), .outsideHours)
+        XCTAssertEqual(eligibility(hour: 5, minute: 0), .eligible(.japanese))
+        XCTAssertEqual(eligibility(hour: 22, minute: 59), .eligible(.japanese))
+        XCTAssertEqual(eligibility(hour: 23, minute: 0), .outsideHours)
+    }
+
+    // MARK: Net gain
+
+    func testRepeatingACoveredStretchAddsNothing() {
+        let existing = [segment(42, 46)]
+        XCTAssertEqual(PracticeRules.addedSeconds(of: segment(42, 46), to: existing), 0)
+        XCTAssertEqual(PracticeRules.addedSeconds(of: segment(43, 45), to: existing), 0)
+    }
+
+    func testPartialOverlapAddsOnlyTheNewPart() {
+        // The design's example: [42,46] already counted, new [44,48] adds 2s.
+        XCTAssertEqual(PracticeRules.addedSeconds(of: segment(44, 48), to: [segment(42, 46)]), 2)
+    }
+
+    func testFreshStretchAddsItsFullLength() {
+        XCTAssertEqual(PracticeRules.addedSeconds(of: segment(42, 46), to: []), 4)
+    }
+
+    func testGainIsPerVideoDayAndLanguage() {
+        let existing = [
+            segment(42, 46, video: "other"),
+            segment(42, 46, .japanese),
+            segment(42, 46, day: today.adding(days: -1)),
+        ]
+        XCTAssertEqual(PracticeRules.addedSeconds(of: segment(42, 46), to: existing), 4)
+    }
+}

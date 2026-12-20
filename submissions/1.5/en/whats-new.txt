@@ -1,0 +1,14 @@
+A calmer player
+The play button, progress and loop controls now sit under the video and stay put, so nothing covers the picture or the subtitles. Set A, Set B and Clear are bigger, show their times, and tell you what to do next.
+
+Add a line when you are ready
+After three loops the line you heard waits above the loop controls until you add it, with a shake or the Add button. Tap it to read the whole line.
+
+Know why a loop did not count
+Kage Loop shows your loops as they happen and tells you before the third one if something would stop it counting toward your daily check-in, such as a missing playlist or audio language.
+
+Check-in in minutes and seconds
+Today and the calendar show your practice as 0:48 of 5:00, not just whole minutes.
+
+Pick up where you left off
+Continue now comes first on the home screen.
