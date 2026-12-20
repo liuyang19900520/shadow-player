@@ -7,9 +7,9 @@
 
 ## 本次改动
 
-- 竖屏播放器：播放键、进度、倍速、±3 秒、Languages 固定在视频下方；A / B / Clear 更大，显示时间并突出下一步
+- 竖屏播放器：播放键、进度、倍速、±3 秒、Languages 固定在视频下方；A / B / Cancel 按钮保持原样
 - 收句栏占自己的位置，直到加入单词表才消失（摇一摇与 Add 按钮同寿命），长句可展开
-- 状态行：循环遍数、本段打卡结果（+Ns / Already counted / Not counted / Couldn't save）；第 3 遍之前提示不能计入的原因
+- 状态行（含片段时长）：循环遍数、本段打卡结果（+Ns / Already counted / Not counted / Couldn't save）；第 3 遍之前提示不能计入的原因
 - 打卡显示分:秒，首页 Continue 排在 Today 之前
 - 隐私政策补充「每日打卡记录」一节
 
@@ -25,7 +25,7 @@
 | # | 操作 | 预期 |
 |---|---|---|
 | 1 | 打开视频，停留 10 秒 | 播放键、进度仍在，一次点按能暂停；字幕不被遮挡 |
-| 2 | 只设 A；再设 B | 状态行依次显示 Set A to start / Set B after A；B 在时间不晚于 A 时点不了 |
+| 2 | 只设 A；再设 B | 状态行依次显示 Set A to start / Set B after A；没设 A 时 Set B 点不了 |
 | 3 | 循环 1、2、3 遍 | 三个点逐个点亮；第 3 遍后出现 +Ns today（视频在播放列表且设了英/日语时） |
 | 4 | 同一段再设一次相同的 A、B 重练 | 显示 Already counted |
 | 5 | 视频不在播放列表 / 播放列表没设音频语言 | 右侧提前显示 Add to playlist / Set audio language；第 3 遍后显示 Not counted 和 Reset A–B |

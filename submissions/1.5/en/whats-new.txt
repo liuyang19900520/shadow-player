@@ -1,5 +1,5 @@
 A calmer player
-The play button, progress and loop controls now sit under the video and stay put, so nothing covers the picture or the subtitles. Set A, Set B and Clear are bigger, show their times, and tell you what to do next.
+The play button, progress and loop controls now sit under the video and stay put, so nothing covers the picture or the subtitles.
 
 Add a line when you are ready
 After three loops the line you heard waits above the loop controls until you add it, with a shake or the Add button. Tap it to read the whole line.
