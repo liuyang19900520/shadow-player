@@ -13,7 +13,11 @@ Anything missing (screenshots, privacy answers, ...) is reported by Apple when
 submitting; the script prints Apple's error text and stops rather than guessing.
 
 Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (.p8 written by write-asc-key.sh),
-     VERSION, BUILD (optional), RELEASE_TYPE (manual|automatic), DRY_RUN.
+     VERSION, BUILD (optional), RELEASE_TYPE (manual|automatic), DRY_RUN,
+     WAIT_MINUTES (optional: how long to wait for the build to finish processing).
+
+Safe to run again: a version that is already waiting for review, in review,
+approved or live is reported and left alone.
 Needs: pip install pyjwt cryptography requests
 """
 import os
@@ -33,6 +37,11 @@ VERSION = os.environ["VERSION"].strip()
 BUILD = os.environ.get("BUILD", "").strip()
 RELEASE_TYPE = os.environ.get("RELEASE_TYPE", "manual").strip()
 DRY_RUN = os.environ.get("DRY_RUN", "true").strip().lower() == "true"
+WAIT_MINUTES = int(os.environ.get("WAIT_MINUTES", "0") or 0)
+# States in which the version has already been submitted or released.
+ALREADY_SUBMITTED = ("WAITING_FOR_REVIEW", "IN_REVIEW", "PENDING_APPLE_RELEASE",
+                     "PENDING_DEVELOPER_RELEASE", "PROCESSING_FOR_APP_STORE",
+                     "READY_FOR_SALE", "ACCEPTED")
 SUBMISSION_DIR = Path("submissions") / VERSION
 
 
@@ -94,9 +103,12 @@ def main():
         ver = found[0]
         state = ver["attributes"].get("appStoreState")
         print(f"==> Found version {VERSION} (state {state})")
+        if state in ALREADY_SUBMITTED:
+            print(f"==> Version {VERSION} is already {state}; nothing to do.")
+            return
         if state not in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED",
                          "METADATA_REJECTED"):
-            fail(f"Version {VERSION} is {state}; it can't be submitted again.")
+            fail(f"Version {VERSION} is {state}; it can't be submitted.")
         call("PATCH", f"/appStoreVersions/{ver['id']}", {"data": {
             "type": "appStoreVersions", "id": ver["id"],
             "attributes": {"releaseType": "MANUAL" if RELEASE_TYPE == "manual" else "AFTER_APPROVAL"}}})
@@ -115,6 +127,12 @@ def main():
     if BUILD:
         params["filter[version]"] = BUILD
     builds = call("GET", "/builds", params=params)["data"]
+    # A build uploaded a moment ago is still being processed by Apple.
+    deadline = time.time() + WAIT_MINUTES * 60
+    while not builds and time.time() < deadline:
+        print(f"==> Build {BUILD or ''} of {VERSION} isn't processed yet; checking again in a minute")
+        time.sleep(60)
+        builds = call("GET", "/builds", params=params)["data"]
     if not builds:
         fail(f"No VALID (processed) build {BUILD or ''} of version {VERSION}. Wait for processing in TestFlight.")
     build = builds[0]
