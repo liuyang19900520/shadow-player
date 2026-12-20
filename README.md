@@ -76,8 +76,10 @@ Check the dry-run log, then run again with dry_run off. Screenshots, privacy
 answers, and other version-level settings must already be in App Store Connect;
 if anything is missing the run stops and prints Apple's error.
 
-## 分支规则
+## 分支规则(Git Flow)
 
-- `develop`:日常开发的主线。合并到这里会自动上传 TestFlight 供验证。
-- `master`:只放已经上线 App Store 的版本。苹果审核通过上线后,把 `develop` 合并进 `master` 并打版本标签(如 `v1.4`)。
-- 提交审核用 Submit for review 流程,对象是 TestFlight 里已验证的 build。
+- `develop`:默认分支,日常开发的主线。功能分支 `feature/*`、`bugfix/*` 从这里拉出、合回这里。合并到这里会自动上传 TestFlight 供验证。
+- `release/X.Y.Z`:准备发布时从 `develop` 拉出,先把版本号改成 X.Y.Z。推送会上传 TestFlight,在这里提交审核。
+- `main`:只放已经上线 App Store 的版本。审核通过上线后,把 release 分支合进 `main` 并打版本标签(如 `v1.4.0`),再把 `main` 合回 `develop`。
+- `hotfix/X.Y.Z`:线上紧急修复,从 `main` 拉出,发布后合进 `main` 和 `develop`。
+- 提交审核用 Submit for review 流程,对象是 TestFlight 里已验证的 build,运行前需要在 GitHub 的 `app-store` 环境里批准。
