@@ -1,46 +1,60 @@
-# Submit an already-uploaded TestFlight build to App Store review.
-# Manual only: Actions > Submit for review > Run workflow. Start with dry_run.
+# Submit a TestFlight build to App Store review, with no clicks.
+#
+# Runs by itself when the TestFlight workflow finishes on a release/** or
+# hotfix/** branch: it takes the version from the project, waits for that build
+# to finish processing at Apple, then attaches it, fills What's New and the review
+# notes from submissions/<version>/, and submits it. After Apple approves, the
+# version goes live by itself.
+#
+# It can also be run by hand from the Actions tab, for a dry run (read-only) or to
+# retry. Running it again for a version already submitted does nothing.
 name: Submit for review
 
 on:
+  workflow_run:
+    workflows: [TestFlight]
+    types: [completed]
   workflow_dispatch:
     inputs:
       version:
-        description: "App version, e.g. 1.4"
+        description: "App version, e.g. 1.5"
         required: true
       build:
         description: "Build number (empty = newest processed build of that version)"
         required: false
         default: ""
       release_type:
-        description: "After approval: manual = Yang releases by hand; automatic = goes live at once"
+        description: "After approval: automatic = goes live at once; manual = you release by hand"
         type: choice
-        options: [manual, automatic]
-        default: manual
+        options: [automatic, manual]
+        default: automatic
       dry_run:
         description: "Dry run: only read and print what would happen"
         type: boolean
         default: true
-      confirm:
-        description: 'Type SUBMIT to proceed'
-        required: true
 
 concurrency:
   group: submit-review
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   submit:
+    # Only a successful TestFlight upload from a release or hotfix branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (startsWith(github.event.workflow_run.head_branch, 'release/') ||
+        startsWith(github.event.workflow_run.head_branch, 'hotfix/')))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 100
     steps:
-      - name: Check confirmation
-        if: inputs.confirm != 'SUBMIT'
-        run: |
-          echo "::error::confirm must be exactly SUBMIT"
-          exit 1
-
       - uses: actions/checkout@v4
+        with:
+          # The commit that was uploaded, so submissions/ matches the build.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -48,6 +62,32 @@ jobs:
 
       - name: Install dependencies
         run: pip install pyjwt cryptography requests
+
+      - name: Work out version and build
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BUILD: ${{ inputs.build }}
+          INPUT_RELEASE_TYPE: ${{ inputs.release_type }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          TF_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          OFFSET: ${{ vars.BUILD_NUMBER_OFFSET || '4' }}
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+            echo "BUILD=$INPUT_BUILD" >> "$GITHUB_ENV"
+            echo "RELEASE_TYPE=$INPUT_RELEASE_TYPE" >> "$GITHUB_ENV"
+            echo "DRY_RUN=$INPUT_DRY_RUN" >> "$GITHUB_ENV"
+            echo "WAIT_MINUTES=0" >> "$GITHUB_ENV"
+          else
+            # Same formula as the TestFlight workflow's build number.
+            VERSION=$(grep -m1 'MARKETING_VERSION' ShadowPlayer.xcodeproj/project.pbxproj | sed -E 's/.*= *([0-9.]+);.*/\1/')
+            [[ -n "$VERSION" ]] || { echo "::error::Could not read MARKETING_VERSION"; exit 1; }
+            echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+            echo "BUILD=$(( TF_RUN_NUMBER + OFFSET ))" >> "$GITHUB_ENV"
+            echo "RELEASE_TYPE=automatic" >> "$GITHUB_ENV"
+            echo "DRY_RUN=false" >> "$GITHUB_ENV"
+            echo "WAIT_MINUTES=75" >> "$GITHUB_ENV"
+          fi
 
       - name: Write API key
         env:
@@ -59,10 +99,6 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
-          VERSION: ${{ inputs.version }}
-          BUILD: ${{ inputs.build }}
-          RELEASE_TYPE: ${{ inputs.release_type }}
-          DRY_RUN: ${{ inputs.dry_run }}
         run: python3 scripts/ci/submit-review.py
 
       - name: Remove API key

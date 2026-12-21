@@ -58,26 +58,34 @@ Required secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, and `ASC_KEY_P8` (the `.p8` fil
 
 ## Submitting for App Store review
 
-Once a TestFlight build has finished processing, the **Submit for review**
-workflow (`.github/workflows/submit-review.yml` → `scripts/ci/submit-review.py`)
-attaches it to the App Store version, fills What's New and review notes from
-`submissions/<version>/`, and submits it. It only runs by hand.
+Creating a `release/X.Y.Z` (or `hotfix/X.Y.Z`) branch does everything, with no
+clicks:
 
-From the GitHub phone app: repository → **Actions** → **Submit for review** →
-**Run workflow**, then fill in:
+1. **TestFlight** uploads the build (`.github/workflows/testflight.yml`).
+2. When that succeeds, **Submit for review** (`.github/workflows/submit-review.yml`
+   → `scripts/ci/submit-review.py`) takes the version from `MARKETING_VERSION`,
+   waits for Apple to finish processing the build, attaches it to the App Store
+   version, fills What's New and the review notes from `submissions/<version>/`,
+   and submits it. After Apple approves, the version is released automatically.
+3. When the version is live, **Finish release** (`.github/workflows/finish-release.yml`,
+   checks every 30 minutes) merges the release branch into `main`, tags `vX.Y.Z`,
+   merges `main` back into `develop`, and deletes the branch.
 
-- **version**: e.g. `1.4`
-- **build**: leave empty for the newest processed build
-- **release_type**: `manual` (release yourself after approval) or `automatic`
-- **dry_run**: keep on for the first run; it only reads and prints the plan
-- **confirm**: type `SUBMIT`
+Before cutting the branch: `MARKETING_VERSION` must already be the new version,
+`submissions/<version>/` must exist, and screenshots, privacy answers and other
+version-level settings must already be in App Store Connect (if anything is
+missing the run stops and prints Apple's error). The privacy policy and the site
+are deployed by hand with `scripts/deploy-site.sh`.
 
-Check the dry-run log, then run again with dry_run off. Screenshots, privacy
-answers, and other version-level settings must already be in App Store Connect;
-if anything is missing the run stops and prints Apple's error.
+By hand: **Actions** → **Submit for review** → **Run workflow** (version, optional
+build, `automatic` or `manual` release, `dry_run`) retries a failed submission or
+prints the plan without changing anything. Running it for a version that is
+already submitted does nothing. **Finish release** also has a dry run.
 
-## 分支规则
+## 分支规则(Git Flow)
 
-- `develop`:日常开发的主线。合并到这里会自动上传 TestFlight 供验证。
-- `master`:只放已经上线 App Store 的版本。苹果审核通过上线后,把 `develop` 合并进 `master` 并打版本标签(如 `v1.4`)。
-- 提交审核用 Submit for review 流程,对象是 TestFlight 里已验证的 build。
+- `develop`:默认分支,日常开发的主线。功能分支 `feature/*`、`bugfix/*` 从这里拉出、合回这里。合并到这里会自动上传 TestFlight 供验证。
+- `release/X.Y.Z`:准备发布时从 `develop` 拉出(版本号已是 X.Y.Z)。创建分支就会上传 TestFlight,上传成功后自动提交审核,审核通过自动上线;上线后自动合并到 `main`、打标签、合回 `develop`。
+- `main`:只放已经上线 App Store 的版本。审核通过上线后,把 release 分支合进 `main` 并打版本标签(如 `v1.4.0`),再把 `main` 合回 `develop`。
+- `hotfix/X.Y.Z`:线上紧急修复,从 `main` 拉出,发布后合进 `main` 和 `develop`。
+- 提交审核由 release 分支自动完成(Submit for review 流程),已去掉 `app-store` 环境的人工批准;所以只有在你说“推送 App Store”时才创建 release 分支。

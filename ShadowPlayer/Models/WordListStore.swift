@@ -43,14 +43,17 @@ final class WordListStore: ObservableObject {
 
     /// Add finished lines to the end — used when a looped line is captured.
     /// A blank row left open for typing stays last, where the user expects it.
-    func append(lines: [String]) {
+    /// Returns the new rows' ids so the list can point them out.
+    @discardableResult
+    func append(lines: [String]) -> [UUID] {
         let added = lines.map { WordEntry(text: $0, createdAt: Date()) }
-        guard !added.isEmpty else { return }
+        guard !added.isEmpty else { return [] }
         if let blank = entries.lastIndex(where: { $0.trimmedText.isEmpty }), blank == entries.count - 1 {
             entries.insert(contentsOf: added, at: blank)
         } else {
             entries.append(contentsOf: added)
         }
+        return added.map(\.id)
     }
 
     // MARK: - Translation

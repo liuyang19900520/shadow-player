@@ -25,8 +25,17 @@ enum CheckInStyle {
     }
 }
 
-/// Whole minutes, rounded down, so "15" only shows once the goal is met.
+/// Whole minutes, rounded down, so the goal only shows once it is met.
 func practiceMinutes(_ seconds: Double) -> Int { Int(seconds / 60) }
+
+/// "m:ss", rounded down to the second, so 48 seconds reads 0:48 and the goal
+/// only reads 5:00 once it is met. A little under a second is "<1s" rather than
+/// a 0:00 that looks like nothing happened.
+func practiceClock(_ seconds: Double) -> String {
+    if seconds > 0, seconds < 1 { return "<1s" }
+    let total = Int(seconds)
+    return String(format: "%d:%02d", total / 60, total % 60)
+}
 
 // MARK: - Circle
 
@@ -134,7 +143,7 @@ struct TodayCard: View {
     private func progressLine(_ language: PracticeLanguage, _ summary: DaySummary) -> some View {
         HStack(spacing: 4) {
             Text(language.label)
-            Text("\(min(practiceMinutes(summary.seconds(for: language)), 999)) / 5 min")
+            Text("\(practiceClock(summary.seconds(for: language))) / 5:00")
                 .monospacedDigit()
             if summary.isComplete(language) {
                 Image(systemName: "checkmark")
@@ -367,7 +376,7 @@ struct CheckInDayView: View {
                             .fontWeight(.semibold)
                     }
                 } footer: {
-                    Text("A stretch counts once its A-B loop plays \(LoopCaptureModel.loopsBeforeOffer) times between 5:00 and 23:00. Each language needs 5 minutes of video a day.")
+                    Text("A stretch counts once its A-B loop plays \(PracticeTracker.loopsRequired) times between 5:00 and 23:00. Each language needs 5 minutes of video a day.")
                 }
             }
             .navigationTitle(title(isToday: isToday))
@@ -394,7 +403,7 @@ struct CheckInDayView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Text("\(practiceMinutes(summary.seconds(for: language))) min")
+            Text(practiceClock(summary.seconds(for: language)))
                 .monospacedDigit()
                 .fontWeight(.semibold)
         }

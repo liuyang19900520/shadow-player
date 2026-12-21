@@ -18,7 +18,20 @@ final class LoopCaptureModel: ObservableObject {
         case added(count: Int)
     }
 
+    /// What the portrait player's capture bar offers. Unlike `prompt`, it does
+    /// not fade: it stays until the line is added, the loop changes, or the
+    /// language is chosen, so a slow decision never loses the offer.
+    enum Pending: Equatable {
+        case none
+        case ready(lines: [String])
+        case needsLanguage
+    }
+
+    /// Timed feedback, used by the fullscreen banner and the "Added" flash.
     @Published private(set) var prompt: Prompt = .none
+    @Published private(set) var pending: Pending = .none
+    /// Rows added by the last capture, so the list can mark and show them.
+    @Published private(set) var justAdded: [UUID] = []
 
     /// Completed loops before the offer appears.
     static let loopsBeforeOffer = 3
@@ -44,6 +57,7 @@ final class LoopCaptureModel: ObservableObject {
     private var captured = false
     private var transcription: Task<Void, Never>?
     private var dismissal: Task<Void, Never>?
+    private var addedMarker: Task<Void, Never>?
 
     init(videoID: String, scope: TranslationScope, source: LoopTextSource? = LoopCaptureAvailability.makeSource()) {
         self.videoID = videoID
@@ -60,6 +74,7 @@ final class LoopCaptureModel: ObservableObject {
         listeningLanguage = nil
         offered = false
         captured = false
+        pending = .none
         show(.none)
 
         guard source != nil, let a, let b, b > a else {
@@ -84,6 +99,7 @@ final class LoopCaptureModel: ObservableObject {
         lines = nil
         offered = false
         // Whatever the banner offered belonged to the old language.
+        pending = .none
         show(.none)
         listen()
     }
@@ -96,16 +112,19 @@ final class LoopCaptureModel: ObservableObject {
 
     func capture(into store: WordListStore) {
         guard canCapture, let lines else { return }
-        store.append(lines: lines)
+        let ids = store.append(lines: lines)
         captured = true
+        pending = .none
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         show(.added(count: lines.count), for: 2)
+        markAdded(ids)
     }
 
     /// Leaving the player: stop listening.
     func stop() {
         transcription?.cancel()
         dismissal?.cancel()
+        addedMarker?.cancel()
     }
 
     // MARK: - Private
@@ -136,13 +155,26 @@ final class LoopCaptureModel: ObservableObject {
         guard !offered, !captured, loops >= Self.loopsBeforeOffer else { return }
         if scope.audioLanguage == nil {
             offered = true
+            pending = .needsLanguage
             show(.needsLanguage, for: 8)
             return
         }
         // Still listening, or nothing was said: stay quiet.
         guard let lines, !lines.isEmpty else { return }
         offered = true
+        pending = .ready(lines: lines)
         show(.ready(preview: lines.joined(separator: "  ")), for: 8)
+    }
+
+    /// Keeps the new rows marked for a few seconds.
+    private func markAdded(_ ids: [UUID]) {
+        addedMarker?.cancel()
+        justAdded = ids
+        addedMarker = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.justAdded = []
+        }
     }
 
     private func show(_ next: Prompt, for seconds: Double? = nil) {

@@ -13,6 +13,8 @@ struct ABScrubber: View {
     /// thumb is hidden mid-drag, so this is what gives the user a precise
     /// read-out of where they are about to land.
     var onScrubbing: ((Double?) -> Void)? = nil
+    /// Touch height; the track is centred in it.
+    var height: CGFloat = 44
 
     @State private var isDragging = false
     @State private var dragTime: Double = 0
@@ -23,6 +25,11 @@ struct ABScrubber: View {
 
     /// How far from the thumb's centre still counts as grabbing it.
     private let grabRadius: CGFloat = 22
+
+    /// Markers closer than this many points share one marker.
+    static let mergeDistance: CGFloat = 24
+    static let aColor = Color(red: 0.42, green: 0.88, blue: 0.76)
+    static let bColor = Color(red: 1.0, green: 0.74, blue: 0.47)
 
     private let trackHeight: CGFloat = 5
     private let thumbSize: CGFloat = 15
@@ -55,15 +62,23 @@ struct ABScrubber: View {
                     .fill(Color.white)
                     .frame(width: progress, height: trackHeight)
 
-                // A marker
-                if let aX {
-                    marker(color: .green, letter: "A")
-                        .offset(x: aX - 1)
-                }
-                // B marker
-                if let bX {
-                    marker(color: .orange, letter: "B")
-                        .offset(x: bX - 1)
+                if let aX, let bX, abs(bX - aX) < Self.mergeDistance {
+                    // Too close to tell apart on a long video: one two-colour
+                    // marker at the midpoint. The highlighted range above keeps
+                    // its true width, so the selection is never overstated.
+                    mergedMarker
+                        .offset(x: (aX + bX) / 2 - 1)
+                } else {
+                    // A marker
+                    if let aX {
+                        marker(color: Self.aColor, letter: "A")
+                            .offset(x: aX - 1)
+                    }
+                    // B marker
+                    if let bX {
+                        marker(color: Self.bColor, letter: "B")
+                            .offset(x: bX - 1)
+                    }
                 }
 
                 // Draggable thumb. Hidden while dragging: a 15pt dot can never
@@ -111,7 +126,7 @@ struct ABScrubber: View {
                     }
             )
         }
-        .frame(height: 28)
+        .frame(height: height) // a comfortable touch target, taller than the track
     }
 
     private func clampTime(_ time: Double) -> Double {
@@ -122,6 +137,21 @@ struct ABScrubber: View {
     private func ratio(_ time: Double) -> CGFloat {
         guard duration > 0 else { return 0 }
         return CGFloat(min(max(0, time / duration), 1))
+    }
+
+    private var mergedMarker: some View {
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                Rectangle().fill(Self.aColor)
+                Rectangle().fill(Self.bColor)
+            }
+            .frame(width: 3, height: trackHeight + 6)
+            .clipShape(RoundedRectangle(cornerRadius: 1))
+            Text("AB")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Self.aColor)
+                .offset(y: -12)
+        }
     }
 
     private func marker(color: Color, letter: String) -> some View {

@@ -1,0 +1,75 @@
+# After Apple approves a release and it is live: merge the release branch into
+# main, tag it, merge main back into develop, and delete the branch. Checks App
+# Store Connect every 30 minutes; does nothing while no release is live.
+name: Finish release
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: only print what would happen"
+        type: boolean
+        default: true
+
+concurrency:
+  group: finish-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  finish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Nothing to do without a release or hotfix branch; skip the rest quietly.
+      - name: Look for a release branch
+        id: find
+        run: |
+          if git ls-remote --heads origin 'release/*' 'hotfix/*' | grep -q .; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No release or hotfix branch."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.find.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        if: steps.find.outputs.found == 'true'
+        run: pip install pyjwt cryptography requests
+
+      - name: Write API key
+        if: steps.find.outputs.found == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: scripts/ci/write-asc-key.sh "$RUNNER_TEMP/asc_key.p8"
+
+      - name: Finish
+        if: steps.find.outputs.found == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc_key.p8
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/ci/finish-release.py
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc_key.p8"
