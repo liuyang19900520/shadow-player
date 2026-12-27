@@ -76,20 +76,44 @@ def open_pr(base, head, title, body):
                ).rsplit("/", 1)[-1]
 
 
-def wait_for_checks(pr):
-    """develop requires the Build check; wait for it on the PR's head commit."""
+def dispatched_builds(sha):
+    """Ids of the hand-started Build runs for a commit, newest first."""
+    out, _ = sh("gh", "run", "list", "--repo", REPO, "--workflow", "build.yml",
+                "--event", "workflow_dispatch", "--commit", sha,
+                "--json", "databaseId", "--jq", ".[].databaseId")
+    return out.split()
+
+
+def build_main():
+    """Run Build on main and report the result as the `build` commit status.
+
+    A merge made with the workflow token starts no workflows, and a run started
+    with workflow_dispatch does not count towards a pull request's required
+    check. A commit status on the same commit does.
+    """
+    sha, _ = sh("git", "rev-parse", "origin/main")
+    before = set(dispatched_builds(sha))
+    act("run Build on main", "gh", "workflow", "run", "build.yml", "--repo", REPO, "--ref", "main")
     deadline = time.time() + CHECK_TIMEOUT
     while time.time() < deadline:
-        out, _ = sh("gh", "pr", "checks", pr, "--repo", REPO, "--json", "name,state",
-                    "--jq", '[.[]|select(.name=="build")|.state]|first // "NONE"', check=False)
-        print(f"    build check: {out}")
-        if out == "SUCCESS":
-            return
-        if out in ("FAILURE", "ERROR", "CANCELLED"):
-            print(f"::error::The build check failed on PR {pr}; finish the merge by hand.")
-            sys.exit(1)
         time.sleep(30)
-    print(f"::error::Timed out waiting for the build check on PR {pr}.")
+        new = [r for r in dispatched_builds(sha) if r not in before]
+        if not new:
+            continue
+        out, _ = sh("gh", "run", "view", new[0], "--repo", REPO, "--json", "status,conclusion,url",
+                    "--jq", '[.status, .conclusion, .url] | join(" ")')
+        print(f"    build: {out}")
+        status, conclusion, url = (out.split(" ") + ["", ""])[:3]
+        if status != "completed":
+            continue
+        if conclusion != "success":
+            print(f"::error::Build on main ended with '{conclusion}': {url}")
+            sys.exit(1)
+        act("report the build status", "gh", "api", f"repos/{REPO}/statuses/{sha}",
+            "-f", "state=success", "-f", "context=build", "-f", f"target_url={url}",
+            "-f", "description=Build passed on this commit")
+        return
+    print(f"::error::Timed out waiting for Build on main ({sha}).")
     sys.exit(1)
 
 
@@ -126,15 +150,10 @@ def main():
             act(f"push {tag}", "git", "push", "origin", tag)
         # 3. main -> develop
         if not is_ancestor("origin/main", "origin/develop"):
-            if not DRY_RUN:
-                # A merge made with the workflow token starts no workflows, so
-                # run the Build check on main by hand; develop requires it.
-                sh("gh", "workflow", "run", "build.yml", "--repo", REPO, "--ref", "main")
-                time.sleep(20)
             pr = open_pr("develop", "main", f"Bring release {version} back into develop",
                          f"Merges `main` (release {version}) back into `develop`.")
             if not DRY_RUN:
-                wait_for_checks(pr)
+                build_main()
                 act(f"merge PR {pr} into develop", "gh", "pr", "merge", pr, "--repo", REPO, "--merge")
         # 4. clean up
         act(f"delete {branch}", "git", "push", "origin", "--delete", branch)
